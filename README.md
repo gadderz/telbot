@@ -78,3 +78,5 @@ The core, Telegram, and Discord projects target `net10.0`. The Windows host targ
 - Desktop notifications on macOS and Linux
 - Mobile push notifications
 - Email notifications
+
+For development and commit conventions, see the [contribution guide](CONTRIBUTING.md).
