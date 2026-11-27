@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Telbot.Core/Telbot.Core.csproj" />
+    <PackageReference Include="WTelegramClient" Version="4.4.12" />
+  </ItemGroup>
+</Project>
