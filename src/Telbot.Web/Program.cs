@@ -49,8 +49,9 @@ internal static class Program
         builder.Services.AddSingleton(settings);
         builder.Services.AddSingleton(_ => new OfferHistory(root.Path));
 #if WINDOWS
-        builder.Services.AddSingleton<Telbot.Windows.WindowsNotificationSink>();
-        builder.Services.AddSingleton(services => new DesktopDelivery(services.GetRequiredService<Telbot.Windows.WindowsNotificationSink>()));
+        builder.Services.AddSingleton<WindowsNotificationSink>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<WindowsNotificationSink>());
+        builder.Services.AddSingleton(services => new DesktopDelivery(services.GetRequiredService<WindowsNotificationSink>()));
 #else
         builder.Services.AddSingleton(new DesktopDelivery(null));
 #endif
@@ -184,9 +185,7 @@ internal static class Program
         if (options.Contains("--test-alert"))
         {
 #if WINDOWS
-            using var windows = new Telbot.Windows.WindowsNotificationSink();
-            windows.Publish(new(DateTime.Now, "Test alert", "Telbot", "Desktop alerts are working.", null));
-            await Task.Delay(TimeSpan.FromSeconds(12));
+            await WindowsNotificationSink.ShowAsync(DesktopAlert.Preview, CancellationToken.None);
             return 0;
 #else
             throw new InvalidOperationException("Use the Windows build for a desktop alert test.");

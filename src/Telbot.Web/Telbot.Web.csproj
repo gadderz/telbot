@@ -1,15 +1,38 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework></TargetFramework>
-    <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
-    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(OS)' == 'Windows_NT'">net10.0;net10.0-windows10.0.19041.0</TargetFrameworks>
+    <SupportedOSPlatformVersion Condition="'$(TargetFramework)' == 'net10.0-windows10.0.19041.0'">10.0.17763.0</SupportedOSPlatformVersion>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Telbot.Core/Telbot.Core.csproj" />
     <ProjectReference Include="../Telbot.Telegram/Telbot.Telegram.csproj" />
     <ProjectReference Include="../Telbot.Discord/Telbot.Discord.csproj" />
-    <ProjectReference Include="../Telbot.Windows/Telbot.Windows.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
+    <ProjectReference Include="../Telbot.Windows/Telbot.Windows.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows10.0.19041.0'"
+                      ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
+  <Target Name="GetWindowsPopup" Condition="'$(TargetFramework)' == 'net10.0-windows10.0.19041.0'">
+    <MSBuild Projects="../Telbot.Windows/Telbot.Windows.csproj" Targets="GetPopupDirectory" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" PropertyName="_WindowsPopupDirectory" />
+    </MSBuild>
+    <ItemGroup>
+      <_WindowsPopupFiles Include="$(_WindowsPopupDirectory)**/*"
+                          Exclude="$(_WindowsPopupDirectory)**/*.pdb;$(_WindowsPopupDirectory)publish/**/*" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CopyWindowsPopup" AfterTargets="Build" DependsOnTargets="GetWindowsPopup"
+          Condition="'$(TargetFramework)' == 'net10.0-windows10.0.19041.0'">
+    <Copy SourceFiles="@(_WindowsPopupFiles)" DestinationFiles="@(_WindowsPopupFiles->'$(TargetDir)popup/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishWindowsPopup" BeforeTargets="ComputeFilesToPublish" DependsOnTargets="GetWindowsPopup"
+          Condition="'$(TargetFramework)' == 'net10.0-windows10.0.19041.0'">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="@(_WindowsPopupFiles)" RelativePath="popup/%(_WindowsPopupFiles.RecursiveDir)%(_WindowsPopupFiles.Filename)%(_WindowsPopupFiles.Extension)"
+                             CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <Content Remove="ClientApp/**" />
     <None Remove="ClientApp/node_modules/**;ClientApp/dist/**" />

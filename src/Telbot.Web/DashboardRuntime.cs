@@ -127,7 +127,8 @@ internal sealed class DashboardRuntime : BackgroundService
     public void TestDesktop()
     {
         if (desktop is null) throw new InvalidOperationException("Desktop alerts require the Windows build.");
-        desktop.Publish(new(DateTime.Now, "Test alert", "Telbot", "Desktop alerts are working.", null));
+        var example = DesktopAlert.Preview;
+        desktop.Publish(new(DateTime.Now, example.Title, example.Source, example.Message, example.Link));
     }
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>

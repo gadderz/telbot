@@ -25,6 +25,8 @@ Matching is insensitive to case and accents. Exclusions on a rule apply only to 
 
 A message can match multiple rules. Telbot sends a single alert per destination and includes the names of the rules assigned to that destination. A Windows-only soundbar rule and a Windows-and-Discord air fryer rule can run side by side.
 
+Windows alerts use a WinUI 3 popup that follows your Windows theme. Alerts appear near the top-right corner without taking focus and dismiss after 12 seconds. Hover over a popup to keep it open, or choose **Open in Telegram** when a publication link is available. Preview an alert from **Delivery → Test desktop alert** or with `start.cmd --test-alert`.
+
 **History** shows matching promotions captured by the running monitor over the past 24 hours, including after a restart. Discord alerts can include eligible Telegram photos and link previews. Protected posts use a link and alert metadata when available.
 
 ## Local data
@@ -39,7 +41,7 @@ The dashboard binds to the local computer. The ignored `.data/` directory holds 
 | [`Telbot.Core`](src/Telbot.Core/) | Filter engine, offer model, and notification contract |
 | [`Telbot.Telegram`](src/Telbot.Telegram/) | Telegram authentication, chat and topic discovery, monitoring, and media retrieval |
 | [`Telbot.Discord`](src/Telbot.Discord/) | Webhook delivery, attachments, and rate-limit handling |
-| [`Telbot.Windows`](src/Telbot.Windows/) | Native Windows desktop pop-ups |
+| [`Telbot.Windows`](src/Telbot.Windows/) | WinUI 3 notification popup with the Windows App SDK bundled in the build |
 
 To run the dashboard and Discord delivery on macOS or Linux, build the frontend with `pnpm --dir src/Telbot.Web/ClientApp install --frozen-lockfile --ignore-scripts` and `pnpm --dir src/Telbot.Web/ClientApp run build`. Then run `dotnet run --project src/Telbot.Web -f net10.0 -- --open-browser` from the repository root. Native desktop alerts on macOS and Linux, mobile push, and email are planned delivery destinations.
 
