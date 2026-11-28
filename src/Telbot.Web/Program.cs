@@ -15,17 +15,16 @@ internal static class Program
     private static async Task<int> Main(string[] args)
     {
         var root = new RepositoryLocation(Directory.GetCurrentDirectory());
-        string[] options = args.Select(EnglishFlag).ToArray();
         try
         {
             var settings = new SettingsStore(root.Path);
-            if (await RunCommand(options, root, settings) is int result) return result;
-            await RunDashboard(options, root, settings);
+            if (await RunCommand(args, settings) is int result) return result;
+            await RunDashboard(args, root, settings);
             return 0;
         }
         catch (Exception error)
         {
-            Console.Error.WriteLine(AppConfiguration.DescribeError(error));
+            Console.Error.WriteLine(error.Message);
             return 1;
         }
     }
@@ -132,7 +131,7 @@ internal static class Program
             var current = snapshot.Settings;
             return new
             {
-                current.Filters, current.Chats, snapshot.ImportError,
+                current.Filters, current.Chats, snapshot.SettingsError,
                 apiId = current.Telegram?.ApiId,
                 telegramConfigured = current.Telegram is not null,
                 discordConfigured = runtime.DiscordConfigured,
@@ -167,19 +166,19 @@ internal static class Program
         api.MapPost("/desktop/test", (DashboardRuntime runtime) => { runtime.TestDesktop(); return Results.NoContent(); });
     }
 
-    private static async Task<int?> RunCommand(string[] options, RepositoryLocation root, SettingsStore settings)
+    private static async Task<int?> RunCommand(string[] options, SettingsStore settings)
     {
         if (options.Contains("--help") || options.Contains("-h"))
         {
-            Console.WriteLine("Telbot [--monitor | --list-chats | --list-topics <group> | --validate | --test-alert]");
+            Console.WriteLine("Telbot [--monitor | --validate | --test-alert]");
             return 0;
         }
         if (options.Contains("--validate"))
         {
             var snapshot = settings.Current;
-            if (snapshot.ImportError is not null) throw new ArgumentException(snapshot.ImportError);
-            if (snapshot.Settings.Telegram is null) throw new ArgumentException("Telegram API credentials are missing.");
-            Console.WriteLine($"Configuration is valid. {snapshot.Settings.Chats.Length} chats and {snapshot.Plan.Filter.RuleCount} alert rules.");
+            if (snapshot.SettingsError is not null) throw new ArgumentException(snapshot.SettingsError);
+            if (snapshot.Settings.Telegram is null) throw new ArgumentException("Telegram API credentials are missing. Save them in Setup.");
+            Console.WriteLine($"Configuration is valid. {snapshot.Settings.Chats.Length} chats and {snapshot.Settings.Filters.Rules.Length} alert rules.");
             return 0;
         }
         if (options.Contains("--test-alert"))
@@ -194,35 +193,6 @@ internal static class Program
 #endif
         }
 
-        int topics = Array.IndexOf(options, "--list-topics");
-        if (topics >= 0 || options.Contains("--list-chats"))
-        {
-            string? query = topics >= 0 && options.Length > topics + 1 ? options[topics + 1] : null;
-            if (topics >= 0 && string.IsNullOrWhiteSpace(query)) throw new ArgumentException("Enter a group name, alias, ID, or @username.");
-            var current = settings.Current.Settings;
-            var credentials = current.Telegram ?? throw new InvalidOperationException("Save Telegram API credentials in Setup first.");
-            var monitor = new TelegramMonitor(root.Path, (prompt, _) =>
-                throw new InvalidOperationException($"Telegram requires sign-in. Complete Setup in the dashboard ({prompt.Title})."));
-            if (query is null)
-            {
-                foreach (var (id, name) in await monitor.ListAsync(credentials, CancellationToken.None)) Console.WriteLine($"{id,16}  {name}");
-            }
-            else
-            {
-                var aliases = current.Chats.GroupBy(chat => chat.Name, StringComparer.OrdinalIgnoreCase)
-                    .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single().Id, StringComparer.OrdinalIgnoreCase);
-                var (id, name, entries) = await monitor.ListTopicsAsync(credentials, aliases, query, CancellationToken.None);
-                Console.WriteLine($"{name} · Chat ID {id}");
-                foreach (var (topic, title) in entries) Console.WriteLine($"{topic,16}  {title}");
-            }
-            return 0;
-        }
         return null;
     }
-
-    private static string EnglishFlag(string value) => value switch
-    {
-        "--validar" => "--validate", "--listar" => "--list-chats", "--topicos" => "--list-topics",
-        "--monitorar" => "--monitor", "--testar" => "--test-alert", _ => value,
-    };
 }

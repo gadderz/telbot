@@ -13,7 +13,6 @@ internal sealed record DesktopDelivery(INotificationSink? Sink);
 
 internal sealed class DashboardRuntime : BackgroundService
 {
-    private readonly string rootDirectory;
     private readonly SettingsStore settings;
     private readonly OfferHistory history;
     private readonly INotificationSink? desktop;
@@ -38,14 +37,13 @@ internal sealed class DashboardRuntime : BackgroundService
     public DashboardRuntime(RepositoryLocation location, SettingsStore settings, OfferHistory history, DesktopDelivery desktop,
         ILogger<DashboardRuntime> logger)
     {
-        rootDirectory = location.Path;
         this.settings = settings;
         this.history = history;
         this.desktop = desktop.Sink;
         this.logger = logger;
-        telegram = new TelegramMonitor(rootDirectory, RequestLogin);
-        try { ConfigureDiscord(DiscordWebhook.Read(rootDirectory)); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException)
+        telegram = new TelegramMonitor(location.Path, RequestLogin);
+        try { ConfigureDiscord(DiscordWebhook.Parse(settings.Current.Settings.DiscordWebhookUrl)); }
+        catch (FormatException)
         { discordStatus = "Check the saved webhook"; }
     }
 
@@ -120,8 +118,9 @@ internal sealed class DashboardRuntime : BackgroundService
     {
         lock (gate)
         {
-            DiscordWebhook.Save(rootDirectory, url);
-            ConfigureDiscord(DiscordWebhook.Read(rootDirectory));
+            var webhook = DiscordWebhook.Parse(url);
+            settings.SaveDiscord(webhook);
+            ConfigureDiscord(webhook);
         }
     }
 

@@ -11,8 +11,6 @@ internal static class Theme
     public static readonly Color MutedText = Color.FromArgb(79, 99, 117);
     public static readonly Color Border = Color.FromArgb(217, 227, 235);
     public static readonly Color Accent = Color.FromArgb(0, 103, 102);
-    public static readonly Color HeaderBackground = Color.FromArgb(21, 41, 57);
-    public static readonly Font Title = new("Segoe UI", 22, FontStyle.Bold);
     public static readonly Font Heading = new("Segoe UI", 13, FontStyle.Bold);
     public static readonly Font Bold = new("Segoe UI", 10, FontStyle.Bold);
 

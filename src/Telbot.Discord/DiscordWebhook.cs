@@ -13,40 +13,7 @@ namespace Telbot.Discord;
 
 public static class DiscordWebhook
 {
-    private static string GetPath(string rootDirectory) => Path.Combine(AppPaths.GetDataDirectory(rootDirectory), "discord-webhook.txt");
-
-    public static Uri? Read(string rootDirectory)
-    {
-        try
-        {
-            return Parse(File.ReadAllText(GetPath(rootDirectory)));
-        }
-        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
-        }
-    }
-
-    public static void Save(string rootDirectory, string text)
-    {
-        Uri? webhook = Parse(text);
-        string file = GetPath(rootDirectory);
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        string tempFile = Path.Combine(Path.GetDirectoryName(file)!, Path.GetRandomFileName());
-        try
-        {
-            using (var stream = File.Open(tempFile, FileMode.CreateNew))
-            using (var writer = new StreamWriter(stream))
-                writer.Write(webhook?.GetLeftPart(UriPartial.Path) ?? "");
-            File.Move(tempFile, file, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(tempFile);
-        }
-    }
-
-    private static Uri? Parse(string text)
+    public static Uri? Parse(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
         if (!Uri.TryCreate(text.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps

@@ -4,8 +4,6 @@
 
 Use the .NET 10 SDK, Node.js, and pnpm. From the repository root, run `dotnet build Telbot.sln` to compile the solution. Run `pnpm --dir src/Telbot.Web/ClientApp install --frozen-lockfile --ignore-scripts` to install frontend dependencies and `pnpm --dir src/Telbot.Web/ClientApp run build` after editing the dashboard. Run `start.cmd` on Windows to open the dashboard and test native alerts.
 
-If you change the legacy TOML importer, update `config.example.toml` and check an existing configuration with `start.cmd --validate`.
-
 Keep Telegram API credentials, session files, and Discord webhook URLs in the ignored local configuration and data files. Use placeholders in examples and bug reports.
 
 ## Commit messages

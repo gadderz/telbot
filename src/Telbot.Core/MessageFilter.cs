@@ -5,8 +5,6 @@ using System.Text.Json.Serialization;
 
 namespace Telbot.Core;
 
-internal sealed record FilterGroup(string Name, string[] All, string[] Exclude);
-
 [Flags]
 public enum NotificationDestinations { None = 0, Desktop = 1, Discord = 2, All = Desktop | Discord }
 
@@ -23,29 +21,13 @@ public sealed class MessageFilter
     private readonly Regex[] exclusions;
     private readonly (FilterRule Rule, Regex[] Terms, Regex[] Exclude, string[] Prefixes)[] compiled;
 
-    public FilterRule[] Rules { get; }
-    public string[] GlobalExclusions { get; }
-    public int RuleCount => Rules.Length;
-
-    internal MessageFilter(string[] keywords, string[] prefixes, string[] exclusions, FilterGroup[] groups)
-        : this(prefixes.Select(term => SimpleRule(term, RuleMode.Prefix))
-            .Concat(keywords.Select(term => SimpleRule(term, RuleMode.Keyword)))
-            .Concat(groups.Select(group => new FilterRule(Guid.NewGuid(), group.Name, RuleMode.All,
-                group.All, group.Exclude, NotificationDestinations.All))).ToArray(), exclusions)
-    {
-    }
-
     public MessageFilter(FilterRule[] rules, string[] exclusions)
     {
-        Rules = rules;
-        GlobalExclusions = exclusions;
         this.exclusions = exclusions.Select(CompileTerm).ToArray();
         compiled = rules.Where(rule => rule.Enabled && rule.Destinations != NotificationDestinations.None).Select(rule => (
             rule, rule.Mode == RuleMode.Prefix ? [] : rule.Terms.Select(CompileTerm).ToArray(),
             rule.Exclude.Select(CompileTerm).ToArray(), rule.Mode == RuleMode.Prefix ? rule.Terms.Select(Normalize).ToArray() : [])).ToArray();
     }
-
-    public string? Match(string message) => Evaluate(message).FirstOrDefault()?.Name;
 
     public IEnumerable<FilterMatch> Evaluate(string message)
     {
@@ -66,9 +48,6 @@ public sealed class MessageFilter
             if (matched) yield return new FilterMatch(rule.Name, rule.Destinations);
         }
     }
-
-    private static FilterRule SimpleRule(string term, RuleMode mode) =>
-        new(Guid.NewGuid(), term, mode, [term], [], NotificationDestinations.All);
 
     public static string Normalize(string text)
     {

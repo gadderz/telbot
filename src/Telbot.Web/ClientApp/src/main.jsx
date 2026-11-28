@@ -78,7 +78,7 @@ function App() {
           </button></div>
       </header>
       <main className="main">
-        <Message text={connectionError || actionError || settings?.importError || state.deliveryError || (page !== 'setup' ? state.error : '')} />
+        <Message text={connectionError || actionError || settings?.settingsError || state.deliveryError || (page !== 'setup' ? state.error : '')} />
         {state.login && page !== 'setup' && <div className="message info"><Radio size={18} />Telegram is waiting for a sign-in response.<button className="button secondary" onClick={() => navigate('setup')}>Open setup</button></div>}
         {!settings ? <p className="muted">Loading Telbot settings…</p> : <>
           {page === 'filters' && <Filters settings={settings} refresh={refresh} />}

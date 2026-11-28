@@ -7,8 +7,8 @@ namespace Telbot.Web;
 
 internal sealed record SavedChat(long Id, string Name, int[] Topics);
 internal sealed record RuleSettings(FilterRule[] Rules, string[] GlobalExclusions);
-internal sealed record LocalSettings(TelegramCredentials? Telegram, SavedChat[] Chats, RuleSettings Filters);
-internal sealed record SettingsSnapshot(LocalSettings Settings, MonitoringPlan Plan, string? ImportError = null);
+internal sealed record LocalSettings(TelegramCredentials? Telegram, SavedChat[] Chats, RuleSettings Filters, string? DiscordWebhookUrl = null);
+internal sealed record SettingsSnapshot(LocalSettings Settings, MonitoringPlan Plan, string? SettingsError = null);
 
 internal sealed class SettingsStore
 {
@@ -22,18 +22,19 @@ internal sealed class SettingsStore
         var empty = new LocalSettings(null, [], new([], []));
         try
         {
-            var settings = File.Exists(file) ? LocalFiles.Read<LocalSettings>(file)
-                : File.Exists(Path.Combine(rootDirectory, "config.toml")) ? Import(rootDirectory) : empty;
+            var settings = File.Exists(file) ? LocalFiles.Read<LocalSettings>(file) : empty;
             current = CreateSnapshot(settings);
         }
-        catch (Exception error) when (error is ArgumentException or IOException or JsonException or Tomlyn.TomlException)
+        catch (Exception error) when (error is ArgumentException or IOException or JsonException or UnauthorizedAccessException)
         {
-            // Preserve the source file when startup cannot read its configuration.
-            current = CreateSnapshot(empty) with { ImportError = "Could not load the local settings. Review config.toml or the settings.json file in the local data directory." };
+            current = CreateSnapshot(empty) with { SettingsError = "Could not load the local settings. Review .data/settings.json." };
         }
     }
 
     public SettingsSnapshot Current => Volatile.Read(ref current);
+
+    public void SaveDiscord(Uri? webhook) =>
+        Update(settings => settings with { DiscordWebhookUrl = webhook?.GetLeftPart(UriPartial.Path) });
 
     public void SaveTelegram(TelegramCredentials credentials)
     {
@@ -85,25 +86,6 @@ internal sealed class SettingsStore
         new MonitoringPlan(settings.Chats.ToDictionary(chat => chat.Id, chat => chat.Topics.ToHashSet()),
             new MessageFilter(settings.Filters.Rules, settings.Filters.GlobalExclusions)));
 
-    private static LocalSettings Import(string rootDirectory)
-    {
-        var legacy = new AppConfiguration(rootDirectory);
-        TelegramCredentials? credentials;
-        try { credentials = new(legacy.ApiId, legacy.ApiHash); }
-        catch (ArgumentException) { credentials = null; }
-
-        SavedChat[] chats;
-        try
-        {
-            var aliases = legacy.Aliases.ToLookup(alias => alias.Value, alias => alias.Key);
-            var topics = legacy.Topics;
-            chats = legacy.Ids.Select(id => new SavedChat(id, aliases[id].FirstOrDefault() ?? id.ToString(),
-                topics.TryGetValue(id, out var ids) ? ids.ToArray() : [])).ToArray();
-        }
-        catch (ArgumentException) when (credentials is null) { chats = []; }
-        var filter = legacy.Filter;
-        return new(credentials, chats, new(filter.Rules, filter.GlobalExclusions));
-    }
 }
 
 internal static class LocalFiles

@@ -3,8 +3,6 @@ obj/
 .vs/
 *.user
 *.suo
-/.dados/
 /.data/
-/config.toml
 node_modules/
 /src/Telbot.Web/ClientApp/dist/

@@ -9,7 +9,7 @@ namespace Telbot.Telegram;
 
 public enum ConnectionStatus { Connecting, Monitoring, Reconnecting }
 
-public sealed record LoginPrompt(string Title, string Instructions, bool MaskInput = true, string ConfirmButtonText = "Continue");
+public sealed record LoginPrompt(string Title, string Instructions, bool MaskInput = true);
 public sealed record TelegramCredentials(int ApiId, string ApiHash);
 public sealed record MonitoringPlan(IReadOnlyDictionary<long, HashSet<int>> Chats, MessageFilter Filter);
 
@@ -17,53 +17,6 @@ public sealed class TelegramMonitor(string rootDirectory, Func<LoginPrompt, Canc
 {
     private const long ChannelIdOffset = 1_000_000_000_000L;
     private readonly string dataDirectory = AppPaths.GetDataDirectory(rootDirectory);
-
-    public Task<Dictionary<long, string>> ListAsync(AppConfiguration config, CancellationToken cancellationToken) =>
-        ListAsync(new TelegramCredentials(config.ApiId, config.ApiHash), cancellationToken);
-
-    public async Task<Dictionary<long, string>> ListAsync(TelegramCredentials credentials, CancellationToken cancellationToken)
-    {
-        using var sessionLock = AcquireSessionLock();
-        await using var client = new Client(CreateLoginProvider(credentials, cancellationToken));
-        await client.LoginUserIfNeeded().WaitAsync(cancellationToken);
-        var groups = await LoadChatsAsync(client, cancellationToken);
-        return groups.ToDictionary(item => item.Key, item => item.Value.Title);
-    }
-
-    public Task<(long Id, string Name, Dictionary<int, string> Topics)> ListTopicsAsync(
-        AppConfiguration config, string query, CancellationToken cancellationToken) =>
-        ListTopicsAsync(new(config.ApiId, config.ApiHash), config.Aliases, query, cancellationToken);
-
-    public async Task<(long Id, string Name, Dictionary<int, string> Topics)> ListTopicsAsync(
-        TelegramCredentials credentials, IReadOnlyDictionary<string, long> aliases, string query, CancellationToken cancellationToken)
-    {
-        using var sessionLock = AcquireSessionLock();
-        await using var client = new Client(CreateLoginProvider(credentials, cancellationToken));
-        await client.LoginUserIfNeeded().WaitAsync(cancellationToken);
-        var groups = await LoadChatsAsync(client, cancellationToken);
-        var username = query.Trim().TrimStart('@');
-        var title = MessageFilter.Normalize(query);
-        bool byId = long.TryParse(query, NumberStyles.Integer, CultureInfo.InvariantCulture, out long chatId)
-            || (!query.TrimStart().StartsWith('@') && aliases.TryGetValue(query.Trim(), out chatId));
-        var matches = groups.Where(group => byId ? group.Key == chatId :
-            (group.Value is TL.Channel channel && string.Equals(channel.username, username, StringComparison.OrdinalIgnoreCase))
-            || MessageFilter.Normalize(group.Value.Title) == title).ToArray();
-
-        if (matches.Length == 0) throw new ArgumentException("Chat not found in the Telegram account. Run start.cmd --list-chats to find it.");
-        if (matches.Length > 1) throw new ArgumentException("More than one chat has that name. Use the negative ID from start.cmd --list-chats.");
-        var (id, group) = matches[0];
-        if (!TelegramTopics.IsForum(group)) throw new ArgumentException($"{group.Title} has no forum topics.");
-
-        return (id, group.Title, await TelegramTopics.ListAsync(client, (TL.Channel)group, cancellationToken));
-    }
-
-    public Task RunAsync(AppConfiguration config, IProgress<ConnectionStatus> status,
-        IProgress<Offer> offers, CancellationToken cancellationToken)
-    {
-        var topics = config.Topics;
-        var plan = new MonitoringPlan(config.Ids.ToDictionary(id => id, id => topics.GetValueOrDefault(id) ?? []), config.Filter);
-        return RunAsync(new(config.ApiId, config.ApiHash), () => plan, status, offers, _ => { }, cancellationToken);
-    }
 
     public async Task RunAsync(TelegramCredentials credentials, Func<MonitoringPlan?> readPlan, IProgress<ConnectionStatus> status,
         IProgress<Offer> offers, Action<TelegramCatalog?> catalogChanged, CancellationToken cancellationToken)

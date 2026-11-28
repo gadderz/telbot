@@ -27,18 +27,16 @@ A message can match multiple rules. Telbot sends a single alert per destination 
 
 **History** shows matching promotions captured by the running monitor over the past 24 hours, including after a restart. Discord alerts can include eligible Telegram photos and link previews. Protected posts use a link and alert metadata when available.
 
-## Upgrade an existing installation
+## Local data
 
-Close the previous Telbot app before connecting from the dashboard so the new process can reuse your Telegram session. On first launch, the dashboard loads your existing groups, topic selections, keywords, prefixes, rule groups, and exclusions from `config.toml`. Imported filters target Windows and Discord to preserve existing delivery behavior. The dashboard also reuses the saved webhook and the existing `.dados` directory, when present.
-
-Once dashboard settings are saved, `settings.json` becomes the active configuration. For an optional TOML starting point, see [`config.example.toml`](config.example.toml). The dashboard binds to the local computer. The ignored `.data/` or `.dados/` directory holds credentials, session files, webhook settings, and history.
+The dashboard binds to the local computer. The ignored `.data/` directory holds the Telegram session, alert history, and `settings.json`, which stores the dashboard settings and credentials. For a fresh setup, close Telbot and move `.data/` out of the repository before restarting.
 
 ## Repository layout
 
 | Project | Responsibility |
 | --- | --- |
 | [`Telbot.Web`](src/Telbot.Web/) | ASP.NET Core host, React dashboard, settings, routing, and history |
-| [`Telbot.Core`](src/Telbot.Core/) | Filter engine, legacy configuration, offer model, and notification contract |
+| [`Telbot.Core`](src/Telbot.Core/) | Filter engine, offer model, and notification contract |
 | [`Telbot.Telegram`](src/Telbot.Telegram/) | Telegram authentication, chat and topic discovery, monitoring, and media retrieval |
 | [`Telbot.Discord`](src/Telbot.Discord/) | Webhook delivery, attachments, and rate-limit handling |
 | [`Telbot.Windows`](src/Telbot.Windows/) | Native Windows desktop pop-ups |
