@@ -1,16 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationDefaultFont>Segoe UI, 10pt</ApplicationDefaultFont>
-    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Telbot.Core/Telbot.Core.csproj" />
-    <ProjectReference Include="../Telbot.Telegram/Telbot.Telegram.csproj" />
-    <ProjectReference Include="../Telbot.Discord/Telbot.Discord.csproj" />
   </ItemGroup>
 </Project>

@@ -1,7 +1,8 @@
 namespace Telbot.Core;
 
 public sealed record Offer(DateTime ReceivedAt, string FilterName, string Source, string Message, string? Link,
-    Func<CancellationToken, Task<OfferImage?>>? DownloadImageAsync = null, bool IsProtected = false);
+    Func<CancellationToken, Task<OfferImage?>>? DownloadImageAsync = null, bool IsProtected = false,
+    string? EventKey = null, FilterMatch[]? Matches = null);
 
 public sealed record OfferImage(byte[] Bytes, string Name, string ContentType);
 

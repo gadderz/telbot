@@ -1,82 +1,48 @@
 # Telbot
 
-Telbot watches selected Telegram groups, channels, and forum topics for messages that match your filters. It shows desktop alerts on Windows and can forward matching posts to a Discord text channel through a webhook. The filter engine and notification contract are shared so future desktop hosts and delivery options can use the same rules.
+Telbot monitors Telegram groups, channels, and forum topics for promotions you care about. Create message filters in the local dashboard and choose where each filter sends alerts. Windows desktop notifications and Discord webhooks are supported today.
 
 ## Get started on Windows
 
-1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
-2. Copy `config.example.toml` to `config.toml`. Create a Telegram API application and enter its `api_id` and `api_hash` in `[telegram]`. [Telegram API setup](https://core.telegram.org/api/obtaining_api_id)
-3. From the repository root, run `start.cmd --list-chats` and sign in when prompted. This lists the negative IDs of the groups and channels available to your account. Add the IDs or aliases to `[chats].ids`.
-4. Run `start.cmd` and choose **Start monitoring**. Use **Test alert** to preview an alert on your desktop.
+1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), [Node.js 22.12 or newer](https://nodejs.org/en/download), and [pnpm](https://pnpm.io/installation).
+2. Run `start.cmd` from the repository root. It builds the dashboard on the first launch and opens it at [127.0.0.1:5278](http://127.0.0.1:5278).
+3. In **Setup**, save the API ID and API hash from your Telegram application. Select **Connect Telegram**, then complete the phone number, sign-in code, and two-step verification prompts as they appear. [Telegram API setup](https://core.telegram.org/api/obtaining_api_id)
+4. In **Telegram sources**, enable the groups and channels you want to watch. Expand a forum group to choose specific topics. Leave the topic selection empty to watch the entire group.
+5. In **Filters**, create and enable rules and select Windows, Discord, or both for each rule. To enable Discord delivery, add a webhook in **Delivery**. [Discord webhook setup](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks)
+6. Select **Start monitoring**. You can close the browser tab while Telbot continues running. **Stop monitoring** pauses alerts and keeps Telegram connected so you can manage sources. Closing the Telbot console stops the service.
 
-The Windows dashboard shows connection status and up to 100 recent alerts from the current session. Select an alert to read the message and open its original post when a link is available.
+Run `start.cmd --monitor` to connect and start monitoring at launch with saved credentials and settings. Use `start.cmd --help` for diagnostic commands. Set `TELBOT_PORT` to run the dashboard on a different loopback port.
 
-### Commands
+## Filters and destinations
 
-Run these commands from the repository root in PowerShell.
+| Match type | Behavior |
+| --- | --- |
+| Keyword or phrase | `air fryer` matches that phrase anywhere in a message. A rule with several phrases matches any of them. |
+| Prefix | `voucher` matches the beginning of a message after leading punctuation or emoji. A rule with several prefixes matches any of them. |
+| All terms | `tv` and `oled` match when both appear in the same message, in either order. |
 
-```powershell
-dotnet build Telbot.sln
-.\start.cmd --validate
-.\start.cmd --list-chats
-.\start.cmd --list-topics hardware
-.\start.cmd --monitor
-```
+Matching is insensitive to case and accents. Exclusions on a rule apply only to that rule. For example, excluding `no pix` on your OLED TV rule still allows a separate refrigerator rule to match. Global exclusions apply to all rules.
 
-`--monitor` opens the dashboard and starts monitoring automatically. `--list-chats` and `--list-topics` use the same Telegram session as the monitor, so pause monitoring before running either command. Restart monitoring after editing `config.toml`.
+A message can match multiple rules. Telbot sends a single alert per destination and includes the names of the rules assigned to that destination. A Windows-only soundbar rule and a Windows-and-Discord air fryer rule can run side by side.
 
-## Configure chats, topics, and filters
+**History** shows matching promotions captured by the running monitor over the past 24 hours, including after a restart. Discord alerts can include eligible Telegram photos and link previews. Protected posts use a link and alert metadata when available.
 
-```toml
-[chats]
-ids = ["hardware", -1009876543210]
+## Upgrade an existing installation
 
-[chats.aliases]
-hardware = -1001234567890
+Close the previous Telbot app before connecting from the dashboard so the new process can reuse your Telegram session. On first launch, the dashboard loads your existing groups, topic selections, keywords, prefixes, rule groups, and exclusions from `config.toml`. Imported filters target Windows and Discord to preserve existing delivery behavior. The dashboard also reuses the saved webhook and the existing `.dados` directory, when present.
 
-[chats.topics]
-hardware = [1234, 5678]
-
-[filters]
-keywords = ["refrigerator", "air fryer"]
-prefixes = ["voucher"]
-exclude = ["refurbished"]
-
-[filters.groups."OLED TV"]
-all = ["tv", "oled"]
-exclude = ["in-store only"]
-```
-
-- `chats.ids` accepts aliases and negative Telegram chat IDs. Replace the example IDs with values from `--list-chats`.
-- A chat listed under `chats.topics` is limited to the selected forum topics. List topic IDs with `--list-topics` using a chat alias, title, ID, or `@username`. A chat without a topic selection is monitored in full.
-- Each keyword is an independent match. An entry such as `"air fryer"` matches that phrase. Each prefix matches the beginning of a message, after leading punctuation or emoji.
-- A filter group requires every entry in `all`, in any order. Its `exclude` entries apply to that group. `filters.exclude` applies to all alerts. Matching is insensitive to case and accents.
-
-Existing configurations with Portuguese TOML keys are supported. `iniciar.cmd` and the previous Portuguese command-line options also work.
-
-## Forward alerts to Discord
-
-Create a webhook for a text channel in your Discord server. With Telbot stopped, choose **Configure Discord** in the dashboard, paste the webhook URL, and save. Then start monitoring. [Discord webhook setup](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks)
-
-Discord alerts include the matching rule, source, message excerpt, and original Telegram link when available. Eligible photos and link previews are included as attachments. Protected Telegram posts use a link and alert metadata when available. The dashboard shows the latest Discord delivery result.
-
-Keep `config.toml`, the Telegram session, and the Discord webhook URL local. Git ignores `config.toml`, `.data/`, and the legacy `.dados/` folder. Telbot reuses `.dados/` when upgrading an existing installation.
+Once dashboard settings are saved, `settings.json` becomes the active configuration. For an optional TOML starting point, see [`config.example.toml`](config.example.toml). The dashboard binds to the local computer. The ignored `.data/` or `.dados/` directory holds credentials, session files, webhook settings, and history.
 
 ## Repository layout
 
 | Project | Responsibility |
 | --- | --- |
-| [`Telbot.Core`](src/Telbot.Core/) | TOML configuration, message filters, offer model, and notification contract |
-| [`Telbot.Telegram`](src/Telbot.Telegram/) | Telegram sign-in, chat and topic discovery, message monitoring, and photo retrieval |
-| [`Telbot.Discord`](src/Telbot.Discord/) | Webhook notifications, attachments, and rate-limit handling |
-| [`Telbot.Windows`](src/Telbot.Windows/) | Windows Forms dashboard and desktop pop-ups |
+| [`Telbot.Web`](src/Telbot.Web/) | ASP.NET Core host, React dashboard, settings, routing, and history |
+| [`Telbot.Core`](src/Telbot.Core/) | Filter engine, legacy configuration, offer model, and notification contract |
+| [`Telbot.Telegram`](src/Telbot.Telegram/) | Telegram authentication, chat and topic discovery, monitoring, and media retrieval |
+| [`Telbot.Discord`](src/Telbot.Discord/) | Webhook delivery, attachments, and rate-limit handling |
+| [`Telbot.Windows`](src/Telbot.Windows/) | Native Windows desktop pop-ups |
 
-The core, Telegram, and Discord projects target `net10.0`. The Windows host targets `net10.0-windows` and wires the notification sinks together. To add a delivery destination, implement `INotificationSink` in a project that references the core and register it in the host. A sink receives a matched `Offer` and can queue network delivery on its own worker. External sinks should honor the offer's content protection flag.
+To run the dashboard and Discord delivery on macOS or Linux, build the frontend with `pnpm --dir src/Telbot.Web/ClientApp install --frozen-lockfile --ignore-scripts` and `pnpm --dir src/Telbot.Web/ClientApp run build`. Then run `dotnet run --project src/Telbot.Web -f net10.0 -- --open-browser` from the repository root. Native desktop alerts on macOS and Linux, mobile push, and email are planned delivery destinations.
 
-## Roadmap
-
-- Desktop notifications on macOS and Linux
-- Mobile push notifications
-- Email notifications
-
-For development and commit conventions, see the [contribution guide](CONTRIBUTING.md).
+See the [contribution guide](CONTRIBUTING.md) for development and commit conventions.

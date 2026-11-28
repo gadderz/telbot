@@ -10,32 +10,41 @@ namespace Telbot.Telegram;
 public enum ConnectionStatus { Connecting, Monitoring, Reconnecting }
 
 public sealed record LoginPrompt(string Title, string Instructions, bool MaskInput = true, string ConfirmButtonText = "Continue");
+public sealed record TelegramCredentials(int ApiId, string ApiHash);
+public sealed record MonitoringPlan(IReadOnlyDictionary<long, HashSet<int>> Chats, MessageFilter Filter);
 
 public sealed class TelegramMonitor(string rootDirectory, Func<LoginPrompt, CancellationToken, string> prompt)
 {
     private const long ChannelIdOffset = 1_000_000_000_000L;
     private readonly string dataDirectory = AppPaths.GetDataDirectory(rootDirectory);
 
-    public async Task<Dictionary<long, string>> ListAsync(AppConfiguration config, CancellationToken cancellationToken)
+    public Task<Dictionary<long, string>> ListAsync(AppConfiguration config, CancellationToken cancellationToken) =>
+        ListAsync(new TelegramCredentials(config.ApiId, config.ApiHash), cancellationToken);
+
+    public async Task<Dictionary<long, string>> ListAsync(TelegramCredentials credentials, CancellationToken cancellationToken)
     {
         using var sessionLock = AcquireSessionLock();
-        await using var client = new Client(CreateLoginProvider(config, cancellationToken));
+        await using var client = new Client(CreateLoginProvider(credentials, cancellationToken));
         await client.LoginUserIfNeeded().WaitAsync(cancellationToken);
         var groups = await LoadChatsAsync(client, cancellationToken);
         return groups.ToDictionary(item => item.Key, item => item.Value.Title);
     }
 
+    public Task<(long Id, string Name, Dictionary<int, string> Topics)> ListTopicsAsync(
+        AppConfiguration config, string query, CancellationToken cancellationToken) =>
+        ListTopicsAsync(new(config.ApiId, config.ApiHash), config.Aliases, query, cancellationToken);
+
     public async Task<(long Id, string Name, Dictionary<int, string> Topics)> ListTopicsAsync(
-        AppConfiguration config, string query, CancellationToken cancellationToken)
+        TelegramCredentials credentials, IReadOnlyDictionary<string, long> aliases, string query, CancellationToken cancellationToken)
     {
         using var sessionLock = AcquireSessionLock();
-        await using var client = new Client(CreateLoginProvider(config, cancellationToken));
+        await using var client = new Client(CreateLoginProvider(credentials, cancellationToken));
         await client.LoginUserIfNeeded().WaitAsync(cancellationToken);
         var groups = await LoadChatsAsync(client, cancellationToken);
         var username = query.Trim().TrimStart('@');
         var title = MessageFilter.Normalize(query);
         bool byId = long.TryParse(query, NumberStyles.Integer, CultureInfo.InvariantCulture, out long chatId)
-            || (!query.TrimStart().StartsWith('@') && config.Aliases.TryGetValue(query.Trim(), out chatId));
+            || (!query.TrimStart().StartsWith('@') && aliases.TryGetValue(query.Trim(), out chatId));
         var matches = groups.Where(group => byId ? group.Key == chatId :
             (group.Value is TL.Channel channel && string.Equals(channel.username, username, StringComparison.OrdinalIgnoreCase))
             || MessageFilter.Normalize(group.Value.Title) == title).ToArray();
@@ -48,13 +57,18 @@ public sealed class TelegramMonitor(string rootDirectory, Func<LoginPrompt, Canc
         return (id, group.Title, await TelegramTopics.ListAsync(client, (TL.Channel)group, cancellationToken));
     }
 
-    public async Task RunAsync(AppConfiguration config, IProgress<ConnectionStatus> status,
+    public Task RunAsync(AppConfiguration config, IProgress<ConnectionStatus> status,
         IProgress<Offer> offers, CancellationToken cancellationToken)
     {
-        var selected = config.Ids.ToHashSet();
         var topics = config.Topics;
-        var filter = config.Filter;
-        var login = CreateLoginProvider(config, cancellationToken);
+        var plan = new MonitoringPlan(config.Ids.ToDictionary(id => id, id => topics.GetValueOrDefault(id) ?? []), config.Filter);
+        return RunAsync(new(config.ApiId, config.ApiHash), () => plan, status, offers, _ => { }, cancellationToken);
+    }
+
+    public async Task RunAsync(TelegramCredentials credentials, Func<MonitoringPlan?> readPlan, IProgress<ConnectionStatus> status,
+        IProgress<Offer> offers, Action<TelegramCatalog?> catalogChanged, CancellationToken cancellationToken)
+    {
+        var login = CreateLoginProvider(credentials, cancellationToken);
         using var sessionLock = AcquireSessionLock();
 
         while (true)
@@ -74,16 +88,16 @@ public sealed class TelegramMonitor(string rootDirectory, Func<LoginPrompt, Canc
 
                 await client.LoginUserIfNeeded().WaitAsync(cancellationToken);
                 var chats = await LoadChatsAsync(client, cancellationToken);
-                var missing = selected.Where(id => !chats.ContainsKey(id)).ToArray();
-                if (missing.Length > 0)
-                    throw new ArgumentException($"Selected chats not found: {string.Join(", ", missing)}. Run start.cmd --list-chats to check the available chats.");
-                foreach (var id in topics.Keys)
-                    if (!TelegramTopics.IsForum(chats[id]))
-                        throw new ArgumentException($"{chats[id].Title} has no forum topics. Check [chats.topics].");
-
-                SubscribeToMessages(client, chats, selected, topics, filter, offers, cancellationToken);
-                status.Report(ConnectionStatus.Monitoring);
-                await disconnected.Task.WaitAsync(cancellationToken);
+                var catalog = new TelegramCatalog(chats, token => LoadChatsAsync(client, token),
+                    (channel, token) => TelegramTopics.ListAsync(client, channel, token));
+                SubscribeToMessages(client, catalog, readPlan, offers, cancellationToken);
+                try
+                {
+                    catalogChanged(catalog);
+                    status.Report(ConnectionStatus.Monitoring);
+                    await disconnected.Task.WaitAsync(cancellationToken);
+                }
+                finally { catalogChanged(null); }
             }
             catch (Exception error) when (error is IOException or SocketException or TimeoutException)
             {
@@ -93,7 +107,7 @@ public sealed class TelegramMonitor(string rootDirectory, Func<LoginPrompt, Canc
         }
     }
 
-    private Func<string, string?> CreateLoginProvider(AppConfiguration config, CancellationToken cancellationToken)
+    private Func<string, string?> CreateLoginProvider(TelegramCredentials config, CancellationToken cancellationToken)
     {
         Helpers.Log = (_, _) => { };
         string apiId = config.ApiId.ToString(CultureInfo.InvariantCulture);
@@ -139,8 +153,8 @@ public sealed class TelegramMonitor(string rootDirectory, Func<LoginPrompt, Canc
             .ToDictionary(item => item.Id, item => item.Chat!);
     }
 
-    private static void SubscribeToMessages(Client client, Dictionary<long, ChatBase> chats, HashSet<long> selected,
-        Dictionary<long, HashSet<int>> topics, MessageFilter filter, IProgress<Offer> offers, CancellationToken cancellationToken)
+    private static void SubscribeToMessages(Client client, TelegramCatalog catalog, Func<MonitoringPlan?> readPlan,
+        IProgress<Offer> offers, CancellationToken cancellationToken)
     {
         var start = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()).UtcDateTime;
         client.OnUpdates += updates =>
@@ -168,18 +182,20 @@ public sealed class TelegramMonitor(string rootDirectory, Func<LoginPrompt, Canc
         void CheckMessage(long id, int messageId, DateTime date, string? text, MessageMedia? media = null, bool isProtected = false,
             MessageReplyHeaderBase? reply = null)
         {
-            if (cancellationToken.IsCancellationRequested || date < start || text is null || !selected.Contains(id)) return;
+            if (cancellationToken.IsCancellationRequested || date < start || string.IsNullOrWhiteSpace(text)) return;
+            var plan = readPlan();
+            if (plan is null || !plan.Chats.TryGetValue(id, out var allowedTopics) || !catalog.TryGet(id, out var group) || group is null) return;
             int topic = TelegramTopics.Identify(reply);
-            if (topics.TryGetValue(id, out var allowedTopics) && !allowedTopics.Contains(topic)) return;
-            string? filterName = filter.Match(text);
-            if (filterName is null) return;
+            if (allowedTopics.Count > 0 && (!TelegramTopics.IsForum(group) || !allowedTopics.Contains(topic))) return;
+            var matches = plan.Filter.Evaluate(text).ToArray();
+            if (matches.Length == 0) return;
 
-            var group = chats[id];
             string? link = group is TL.Channel channel ? Link(channel, messageId, topic) : null;
             isProtected |= TelegramMedia.IsProtected(group);
             var downloadImage = isProtected ? null : TelegramMedia.CreateImageLoader(client, media,
                 token => RefreshMessageAsync(client, group, messageId, token));
-            offers.Report(new Offer(DateTime.Now, filterName, group.Title, text, link, downloadImage, isProtected));
+            offers.Report(new Offer(DateTime.Now, string.Join(" · ", matches.Select(match => match.Name).Distinct()), group.Title,
+                text, link, downloadImage, isProtected, $"{id}/{messageId}", matches));
         }
     }
 

@@ -1,53 +1,74 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Text.Json.Serialization;
 
 namespace Telbot.Core;
 
 internal sealed record FilterGroup(string Name, string[] All, string[] Exclude);
 
+[Flags]
+public enum NotificationDestinations { None = 0, Desktop = 1, Discord = 2, All = Desktop | Discord }
+
+[JsonConverter(typeof(JsonStringEnumConverter<RuleMode>))]
+public enum RuleMode { Keyword, Prefix, All }
+
+public sealed record FilterRule(Guid Id, string Name, RuleMode Mode, string[] Terms, string[] Exclude,
+    NotificationDestinations Destinations, bool Enabled = true);
+
+public sealed record FilterMatch(string Name, NotificationDestinations Destinations);
+
 public sealed class MessageFilter
 {
-    private readonly (string Term, Regex Pattern)[] keywords;
     private readonly Regex[] exclusions;
-    private readonly string[] prefixes;
-    private readonly (string Name, Regex[] All, Regex[] Exclude)[] groups;
+    private readonly (FilterRule Rule, Regex[] Terms, Regex[] Exclude, string[] Prefixes)[] compiled;
 
-    public int RuleCount => keywords.Length + prefixes.Length + groups.Length;
+    public FilterRule[] Rules { get; }
+    public string[] GlobalExclusions { get; }
+    public int RuleCount => Rules.Length;
 
     internal MessageFilter(string[] keywords, string[] prefixes, string[] exclusions, FilterGroup[] groups)
+        : this(prefixes.Select(term => SimpleRule(term, RuleMode.Prefix))
+            .Concat(keywords.Select(term => SimpleRule(term, RuleMode.Keyword)))
+            .Concat(groups.Select(group => new FilterRule(Guid.NewGuid(), group.Name, RuleMode.All,
+                group.All, group.Exclude, NotificationDestinations.All))).ToArray(), exclusions)
     {
-        if (keywords.Length == 0 && prefixes.Length == 0 && groups.Length == 0)
-            throw new ArgumentException("Set at least one keyword, prefix, or group in [filters].");
-
-        this.keywords = keywords.Select(term => (term, CompileTerm(term))).ToArray();
-        this.exclusions = exclusions.Select(CompileTerm).ToArray();
-        this.prefixes = prefixes.Select(Normalize).ToArray();
-        this.groups = groups.Select(group => (
-            group.Name,
-            group.All.Select(CompileTerm).ToArray(),
-            group.Exclude.Select(CompileTerm).ToArray())).ToArray();
     }
 
-    public string? Match(string message)
+    public MessageFilter(FilterRule[] rules, string[] exclusions)
+    {
+        Rules = rules;
+        GlobalExclusions = exclusions;
+        this.exclusions = exclusions.Select(CompileTerm).ToArray();
+        compiled = rules.Where(rule => rule.Enabled && rule.Destinations != NotificationDestinations.None).Select(rule => (
+            rule, rule.Mode == RuleMode.Prefix ? [] : rule.Terms.Select(CompileTerm).ToArray(),
+            rule.Exclude.Select(CompileTerm).ToArray(), rule.Mode == RuleMode.Prefix ? rule.Terms.Select(Normalize).ToArray() : [])).ToArray();
+    }
+
+    public string? Match(string message) => Evaluate(message).FirstOrDefault()?.Name;
+
+    public IEnumerable<FilterMatch> Evaluate(string message)
     {
         string text = Normalize(message);
-        if (exclusions.Any(pattern => pattern.IsMatch(text))) return null;
+        if (exclusions.Any(pattern => pattern.IsMatch(text))) yield break;
 
         int start = Regex.Match(text, @"[\p{L}\p{N}]") is { Success: true } letter ? letter.Index : text.Length;
-        foreach (var prefix in prefixes)
-            if (text.StartsWith(prefix, StringComparison.Ordinal) || text.AsSpan(start).StartsWith(prefix, StringComparison.Ordinal))
-                return prefix;
-
-        foreach (var (term, pattern) in keywords)
-            if (pattern.IsMatch(text)) return term;
-
-        foreach (var group in groups)
-            if (group.All.All(pattern => pattern.IsMatch(text)) && !group.Exclude.Any(pattern => pattern.IsMatch(text)))
-                return group.Name;
-
-        return null;
+        foreach (var (rule, terms, exclude, prefixes) in compiled)
+        {
+            if (exclude.Any(pattern => pattern.IsMatch(text))) continue;
+            bool matched = rule.Mode switch
+            {
+                RuleMode.Prefix => prefixes.Any(prefix => text.StartsWith(prefix, StringComparison.Ordinal)
+                    || text.AsSpan(start).StartsWith(prefix, StringComparison.Ordinal)),
+                RuleMode.All => terms.Length > 0 && terms.All(pattern => pattern.IsMatch(text)),
+                _ => terms.Any(pattern => pattern.IsMatch(text)),
+            };
+            if (matched) yield return new FilterMatch(rule.Name, rule.Destinations);
+        }
     }
+
+    private static FilterRule SimpleRule(string term, RuleMode mode) =>
+        new(Guid.NewGuid(), term, mode, [term], [], NotificationDestinations.All);
 
     public static string Normalize(string text)
     {
