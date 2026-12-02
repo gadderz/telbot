@@ -10,7 +10,7 @@ namespace Telbot.Web;
 internal sealed class WindowsNotificationSink(ILogger<WindowsNotificationSink> logger) : BackgroundService, INotificationSink
 {
     private static readonly string Executable = Path.Combine(AppContext.BaseDirectory, "popup", "Telbot.Windows.exe");
-    private readonly Channel<DesktopAlert> queue = Channel.CreateBounded<DesktopAlert>(new BoundedChannelOptions(50)
+    private readonly Channel<Offer> queue = Channel.CreateBounded<Offer>(new BoundedChannelOptions(50)
     {
         SingleReader = true,
     });
@@ -18,20 +18,39 @@ internal sealed class WindowsNotificationSink(ILogger<WindowsNotificationSink> l
     public void Publish(Offer offer)
     {
         if (!File.Exists(Executable)) throw new InvalidOperationException("Build Telbot to install the WinUI notification popup.");
-        if (!queue.Writer.TryWrite(DesktopAlert.FromOffer(offer)))
+        if (!queue.Writer.TryWrite(offer))
             throw new InvalidOperationException("The Windows notification queue is full.");
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var alert in queue.Reader.ReadAllAsync(stoppingToken))
+        await foreach (var offer in queue.Reader.ReadAllAsync(stoppingToken))
         {
-            try { await ShowAsync(alert, stoppingToken); }
+            try
+            {
+                var image = await GetPreviewAsync(offer, stoppingToken);
+                await ShowAsync(DesktopAlert.FromOffer(offer) with { Image = image }, stoppingToken);
+            }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception error)
             {
                 logger.LogWarning("Could not display the WinUI popup ({ErrorType}).", error.GetType().Name);
             }
+        }
+    }
+
+    private async Task<byte[]?> GetPreviewAsync(Offer offer, CancellationToken stoppingToken)
+    {
+        if (offer.IsProtected || offer.DownloadImageAsync is not { } loadImage) return null;
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(6));
+        try { return (await loadImage(timeout.Token).WaitAsync(timeout.Token))?.Bytes; }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
+        catch (Exception error)
+        {
+            logger.LogDebug("Could not load the Windows alert preview ({ErrorType}).", error.GetType().Name);
+            return null;
         }
     }
 

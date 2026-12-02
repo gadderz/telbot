@@ -57,6 +57,7 @@ function App() {
   const statusLabel = state.monitoring ? 'Monitoring' : state.login ? 'Sign-in required' : state.status === 'error' ? 'Connection error'
     : busy ? (state.status === 'reconnecting' ? 'Reconnecting' : 'Connecting') : 'Monitoring paused';
   const monitorLabel = state.monitoring ? 'Stop monitoring' : busy ? 'Connecting…' : 'Start monitoring';
+  const requiresRestart = settings && !Array.isArray(settings.discordWebhooks) && ['filters', 'delivery'].includes(page);
 
   return <div className="shell">
     <aside className="sidebar">
@@ -80,7 +81,8 @@ function App() {
       <main className="main">
         <Message text={connectionError || actionError || settings?.settingsError || state.deliveryError || (page !== 'setup' ? state.error : '')} />
         {state.login && page !== 'setup' && <div className="message info"><Radio size={18} />Telegram is waiting for a sign-in response.<button className="button secondary" onClick={() => navigate('setup')}>Open setup</button></div>}
-        {!settings ? <p className="muted">Loading Telbot settings…</p> : <>
+        {!settings ? <p className="muted">Loading Telbot settings…</p> : requiresRestart
+          ? <Message text="Restart Telbot to load the updated Filters and Delivery screens." /> : <>
           {page === 'filters' && <Filters settings={settings} refresh={refresh} />}
           {page === 'sources' && <Sources settings={settings} state={state} refresh={refresh} openSetup={() => navigate('setup')} />}
           {page === 'delivery' && <Delivery settings={settings} state={state} refresh={refresh} />}

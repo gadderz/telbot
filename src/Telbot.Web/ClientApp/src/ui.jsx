@@ -28,10 +28,11 @@ export function Empty({ title, description, action }) {
   return <div className="empty"><Hash size={24} /><h3>{title}</h3><p>{description}</p>{action}</div>;
 }
 
-export function Destinations({ value, muted = false }) {
+export function Destinations({ value, discordNames, muted = false }) {
   return <div className="destinations">
     {(value & 1) !== 0 && <span className={`chip windows ${muted ? 'inactive' : ''}`}><Monitor size={14} />Windows</span>}
-    {(value & 2) !== 0 && <span className={`chip discord ${muted ? 'inactive' : ''}`}><Send size={14} />Discord</span>}
+    {(value & 2) !== 0 && (discordNames ?? ['Discord']).map(name => <span key={name} title={name}
+      className={`chip discord ${muted ? 'inactive' : ''}`}><Send size={14} /><span>{name}</span></span>)}
     {value === 0 && <span className="muted">None</span>}
   </div>;
 }

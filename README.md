@@ -8,7 +8,7 @@ Telbot monitors Telegram groups, channels, and forum topics for promotions you c
 2. Run `start.cmd` from the repository root. It builds the dashboard on the first launch and opens it at [127.0.0.1:5278](http://127.0.0.1:5278).
 3. In **Setup**, save the API ID and API hash from your Telegram application. Select **Connect Telegram**, then complete the phone number, sign-in code, and two-step verification prompts as they appear. [Telegram API setup](https://core.telegram.org/api/obtaining_api_id)
 4. In **Telegram sources**, enable the groups and channels you want to watch. Expand a forum group to choose specific topics. Leave the topic selection empty to watch the entire group.
-5. In **Filters**, create and enable rules and select Windows, Discord, or both for each rule. To enable Discord delivery, add a webhook in **Delivery**. [Discord webhook setup](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks)
+5. Add a named webhook in **Delivery** for each Discord channel you want to use. In **Filters**, create and enable rules and select Windows and any of your named Discord destinations for each rule. [Discord webhook setup](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks)
 6. Select **Start monitoring**. You can close the browser tab while Telbot continues running. **Stop monitoring** pauses alerts and keeps Telegram connected so you can manage sources. Closing the Telbot console stops the service.
 
 Run `start.cmd --monitor` to connect and start monitoring at launch with saved credentials and settings. Use `start.cmd --help` for diagnostic commands. Set `TELBOT_PORT` to run the dashboard on a different loopback port.
@@ -23,9 +23,9 @@ Run `start.cmd --monitor` to connect and start monitoring at launch with saved c
 
 Matching is insensitive to case and accents. Exclusions on a rule apply only to that rule. For example, excluding `no pix` on your OLED TV rule still allows a separate refrigerator rule to match. Global exclusions apply to all rules.
 
-A message can match multiple rules. Telbot sends a single alert per destination and includes the names of the rules assigned to that destination. A Windows-only soundbar rule and a Windows-and-Discord air fryer rule can run side by side.
+A message can match multiple rules. Telbot sends a single alert per destination and includes only the rules assigned to that destination. For example, send a soundbar rule to **Hardware** and an air fryer rule to **Home**. Rules can also send to Windows and any number of Discord destinations. A previously saved webhook appears as **Discord** with its original rules linked to it.
 
-Windows alerts use a WinUI 3 popup that follows your Windows theme. Alerts appear near the top-right corner without taking focus and dismiss after 12 seconds. Hover over a popup to keep it open, or choose **Open in Telegram** when a publication link is available. Preview an alert from **Delivery → Test desktop alert** or with `start.cmd --test-alert`.
+Windows alerts use a WinUI 3 popup that follows your Windows theme. The popup previews an available Telegram photo or link-preview image. If Telegram protects the image or the preview cannot be loaded, the alert still appears as text. Alerts appear near the top-right corner without taking focus and dismiss after 12 seconds. Hover over a popup to keep it open, or choose **Open in Telegram** when a publication link is available. Preview an alert from **Delivery → Test desktop alert** or with `start.cmd --test-alert`.
 
 **History** shows matching promotions captured by the running monitor over the past 24 hours, including after a restart. Discord alerts can include eligible Telegram photos and link previews. Protected posts use a link and alert metadata when available.
 

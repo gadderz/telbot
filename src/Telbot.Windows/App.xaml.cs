@@ -25,6 +25,7 @@ public sealed partial class App : Application
 
             window = new AlertWindow(alert);
             window.Closed += (_, _) => Exit();
+            await window.LoadPreviewAsync(alert.Image);
             window.ShowPopup();
             Console.Out.WriteLine("ready");
         }

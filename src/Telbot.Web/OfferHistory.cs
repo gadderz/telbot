@@ -2,7 +2,8 @@ using Telbot.Core;
 
 namespace Telbot.Web;
 
-internal sealed record HistoryItem(string Id, DateTimeOffset ReceivedAt, string Source, string Message, string? Link, FilterMatch[] Matches);
+internal sealed record HistoryItem(string Id, DateTimeOffset ReceivedAt, string Source, string Message, string? Link,
+    FilterMatch[] Matches, string[]? DiscordNames = null);
 
 internal sealed class OfferHistory
 {
@@ -31,7 +32,7 @@ internal sealed class OfferHistory
     public int Count { get { lock (gate) return items.Count(item => item.ReceivedAt >= Cutoff); } }
     private DateTimeOffset Cutoff => clock.GetUtcNow().AddHours(-24);
 
-    public bool Add(Offer offer)
+    public bool Add(Offer offer, string[] discordNames)
     {
         lock (gate)
         {
@@ -41,7 +42,7 @@ internal sealed class OfferHistory
             if (items.Any(item => item.Id == id)) return false;
 
             items.Add(new(id, new DateTimeOffset(offer.ReceivedAt), offer.Source,
-                offer.IsProtected ? "View the protected post in Telegram." : offer.Message, offer.Link, offer.Matches ?? []));
+                offer.IsProtected ? "View the protected post in Telegram." : offer.Message, offer.Link, offer.Matches ?? [], discordNames));
             LocalFiles.Write(file, items);
             return true;
         }

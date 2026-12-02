@@ -1,6 +1,6 @@
 namespace Telbot.Core;
 
-public sealed record DesktopAlert(string Title, string Source, string Message, string? Link)
+public sealed record DesktopAlert(string Title, string Source, string Message, string? Link, byte[]? Image = null)
 {
     public static DesktopAlert FromOffer(Offer offer) => new(offer.FilterName, offer.Source, offer.Message, offer.Link);
 

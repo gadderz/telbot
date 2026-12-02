@@ -12,9 +12,9 @@ public enum NotificationDestinations { None = 0, Desktop = 1, Discord = 2, All =
 public enum RuleMode { Keyword, Prefix, All }
 
 public sealed record FilterRule(Guid Id, string Name, RuleMode Mode, string[] Terms, string[] Exclude,
-    NotificationDestinations Destinations, bool Enabled = true);
+    NotificationDestinations Destinations, bool Enabled = true, Guid[]? DiscordWebhookIds = null);
 
-public sealed record FilterMatch(string Name, NotificationDestinations Destinations);
+public sealed record FilterMatch(string Name, NotificationDestinations Destinations, Guid[]? DiscordWebhookIds = null);
 
 public sealed class MessageFilter
 {
@@ -45,7 +45,7 @@ public sealed class MessageFilter
                 RuleMode.All => terms.Length > 0 && terms.All(pattern => pattern.IsMatch(text)),
                 _ => terms.Any(pattern => pattern.IsMatch(text)),
             };
-            if (matched) yield return new FilterMatch(rule.Name, rule.Destinations);
+            if (matched) yield return new FilterMatch(rule.Name, rule.Destinations, rule.DiscordWebhookIds);
         }
     }
 

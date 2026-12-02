@@ -7,7 +7,7 @@ namespace Telbot.Web;
 
 internal sealed record LoginChallenge(Guid Id, string Title, string Instructions, bool MaskInput);
 internal sealed record DashboardState(string Status, bool Connected, bool Monitoring, LoginChallenge? Login,
-    string? Error, string DiscordStatus, string? DeliveryError, bool WindowsAvailable, int HistoryCount);
+    string? Error, IReadOnlyDictionary<Guid, string> DiscordStatuses, string? DeliveryError, bool WindowsAvailable, int HistoryCount);
 
 internal sealed record DesktopDelivery(INotificationSink? Sink);
 
@@ -19,6 +19,8 @@ internal sealed class DashboardRuntime : BackgroundService
     private readonly ILogger<DashboardRuntime> logger;
     private readonly object gate = new();
     private readonly Channel<Offer> inbox = Channel.CreateBounded<Offer>(512);
+    private readonly SemaphoreSlim imageDownloads = new(3);
+    private readonly Dictionary<Guid, DiscordWorker> discord = [];
     private readonly TelegramMonitor telegram;
     private TelegramCatalog? catalog;
     private bool monitoring;
@@ -28,11 +30,7 @@ internal sealed class DashboardRuntime : BackgroundService
     private CancellationTokenSource? connectionStop;
     private Task? connection;
     private (LoginChallenge Challenge, TaskCompletionSource<string> Answer)? pendingLogin;
-    private DiscordNotificationSink? discord;
-    private CancellationTokenSource? discordStop;
-    private Task? discordWorker;
-    private string discordStatus = "Disabled";
-    private int discordGeneration;
+    private bool stopping;
 
     public DashboardRuntime(RepositoryLocation location, SettingsStore settings, OfferHistory history, DesktopDelivery desktop,
         ILogger<DashboardRuntime> logger)
@@ -42,15 +40,16 @@ internal sealed class DashboardRuntime : BackgroundService
         this.desktop = desktop.Sink;
         this.logger = logger;
         telegram = new TelegramMonitor(location.Path, RequestLogin);
-        try { ConfigureDiscord(DiscordWebhook.Parse(settings.Current.Settings.DiscordWebhookUrl)); }
-        catch (FormatException)
-        { discordStatus = "Check the saved webhook"; }
+        ConfigureDiscord();
     }
 
     public DashboardState State
     {
         get { lock (gate) return new(status, catalog is not null, monitoring && catalog is not null,
-            pendingLogin?.Challenge, error, discordStatus, deliveryError, desktop is not null, history.Count); }
+            pendingLogin?.Challenge, error, settings.Current.Settings.DiscordWebhooks.ToDictionary(hook => hook.Id,
+                hook => discord.TryGetValue(hook.Id, out var worker) ? worker.Status :
+                    string.IsNullOrWhiteSpace(hook.Url) ? "Webhook URL required" : "Check the saved webhook"),
+            deliveryError, desktop is not null, history.Count); }
     }
 
     public TelegramCatalog GetCatalog()
@@ -59,7 +58,6 @@ internal sealed class DashboardRuntime : BackgroundService
     }
 
     public TelegramChat[] Chats { get { lock (gate) return catalog?.Chats ?? []; } }
-    public bool DiscordConfigured { get { lock (gate) return discord is not null; } }
 
     public void Connect(bool startMonitoring)
     {
@@ -114,13 +112,24 @@ internal sealed class DashboardRuntime : BackgroundService
         }
     }
 
-    public void SaveDiscord(string url)
+    public Guid SaveDiscord(Guid? id, string name, string? url)
     {
         lock (gate)
         {
-            var webhook = DiscordWebhook.Parse(url);
-            settings.SaveDiscord(webhook);
-            ConfigureDiscord(webhook);
+            if (stopping) throw new InvalidOperationException("Telbot is shutting down.");
+            Guid savedId = settings.SaveDiscord(id, name, url);
+            ConfigureDiscord();
+            return savedId;
+        }
+    }
+
+    public void DeleteDiscord(Guid id)
+    {
+        lock (gate)
+        {
+            if (stopping) throw new InvalidOperationException("Telbot is shutting down.");
+            settings.DeleteDiscord(id);
+            ConfigureDiscord();
         }
     }
 
@@ -137,19 +146,14 @@ internal sealed class DashboardRuntime : BackgroundService
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         await DisconnectAsync(cancellationToken);
-        Task? worker;
-        CancellationTokenSource? stop;
+        Task[] workers;
         lock (gate)
         {
-            stop = discordStop;
-            stop?.Cancel();
-            worker = discordWorker;
-            discordStop = null;
-            discord = null;
-            discordWorker = null;
+            stopping = true;
+            workers = discord.Values.Select(worker => worker.StopAsync()).ToArray();
+            discord.Clear();
         }
-        if (worker is not null && stop is not null)
-            await DisposeDiscordWorker(worker, stop).WaitAsync(cancellationToken);
+        await Task.WhenAll(workers).WaitAsync(cancellationToken);
         await base.StopAsync(cancellationToken);
     }
 
@@ -202,46 +206,38 @@ internal sealed class DashboardRuntime : BackgroundService
         finally { lock (gate) if (pendingLogin?.Challenge.Id == challenge.Id) pendingLogin = null; }
     }
 
-    private void ConfigureDiscord(Uri? webhook)
+    private void ConfigureDiscord()
     {
-        int generation = ++discordGeneration;
-        if (discordStop is not null && discordWorker is not null)
+        var hooks = settings.Current.Settings.DiscordWebhooks;
+        foreach (var entry in discord.ToArray())
         {
-            discordStop.Cancel();
-            _ = DisposeDiscordWorker(discordWorker, discordStop);
+            if (hooks.Any(hook => hook.Id == entry.Key && hook.Url == entry.Value.Url)) continue;
+            discord.Remove(entry.Key);
+            _ = entry.Value.StopAsync();
         }
-        discordStop = null;
-        discord = null;
-        discordWorker = null;
-        discordStatus = webhook is null ? "Disabled" : "Webhook configured";
-        if (webhook is null) return;
-
-        var cancellation = discordStop = new CancellationTokenSource();
-        var sink = discord = new DiscordNotificationSink(webhook, new CallbackProgress<string>(value =>
+        foreach (var hook in hooks)
         {
-            lock (gate) if (discordGeneration == generation) discordStatus = value;
-        }));
-        discordWorker = Task.Run(async () =>
-        {
-            try { await sink.RunAsync(cancellation.Token); }
-            catch (Exception) { lock (gate) if (discordGeneration == generation) discordStatus = "Discord delivery failed"; }
-        });
-    }
-
-    private static async Task DisposeDiscordWorker(Task worker, CancellationTokenSource stop)
-    {
-        try { await worker; }
-        finally { stop.Dispose(); }
+            if (hook.Url is not { } url || discord.ContainsKey(hook.Id)) continue;
+            try
+            {
+                if (DiscordWebhook.Parse(url) is { } webhook) discord.Add(hook.Id, new DiscordWorker(url, webhook));
+            }
+            catch (FormatException) { }
+        }
     }
 
     private async Task ConsumeOffers(CancellationToken stoppingToken)
     {
-        await foreach (var offer in inbox.Reader.ReadAllAsync(stoppingToken))
+        await foreach (var received in inbox.Reader.ReadAllAsync(stoppingToken))
         {
-            try { if (!history.Add(offer)) continue; }
+            var hookIds = DiscordTargets(received);
+            var hookNames = settings.Current.Settings.DiscordWebhooks
+                .Where(hook => hookIds.Contains(hook.Id)).Select(hook => hook.Name).ToArray();
+            try { if (!history.Add(received, hookNames)) continue; }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
             { ReportDeliveryError("Could not save the alert history.", failure); }
 
+            var offer = ShareImage(received, imageDownloads, stoppingToken);
             var desktopOffer = ForDestination(offer, NotificationDestinations.Desktop);
             if (desktopOffer is not null && desktop is not null)
             {
@@ -249,15 +245,42 @@ internal sealed class DashboardRuntime : BackgroundService
                 catch (Exception failure) { ReportDeliveryError("Could not display a Windows notification.", failure); }
             }
 
-            var discordOffer = ForDestination(offer, NotificationDestinations.Discord);
-            if (discordOffer is not null) lock (gate) discord?.Publish(discordOffer);
+            lock (gate)
+            {
+                foreach (Guid id in hookIds)
+                {
+                    if (discord.TryGetValue(id, out var worker)
+                        && ForDestination(offer, NotificationDestinations.Discord, id) is { } discordOffer)
+                        worker.Publish(discordOffer);
+                }
+            }
         }
     }
 
-    internal static Offer? ForDestination(Offer offer, NotificationDestinations destination)
+    internal static Guid[] DiscordTargets(Offer offer) =>
+        offer.Matches?.SelectMany(match => match.DiscordWebhookIds ?? []).Distinct().ToArray() ?? [];
+
+    internal static Offer? ForDestination(Offer offer, NotificationDestinations destination, Guid? discordId = null)
     {
-        var matches = offer.Matches?.Where(match => (match.Destinations & destination) != 0).ToArray() ?? [];
+        var matches = offer.Matches?.Where(match => (match.Destinations & destination) != 0
+            && (discordId is null || match.DiscordWebhookIds?.Contains(discordId.Value) == true)).ToArray() ?? [];
         return matches.Length == 0 ? null : offer with { FilterName = string.Join(" · ", matches.Select(match => match.Name).Distinct()), Matches = matches };
+    }
+
+    internal static Offer ShareImage(Offer offer, SemaphoreSlim slots, CancellationToken stoppingToken)
+    {
+        if (offer.IsProtected) return offer with { DownloadImageAsync = null };
+        if (offer.DownloadImageAsync is not { } download) return offer;
+
+        var shared = new Lazy<Task<OfferImage?>>(async () =>
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            limit.CancelAfter(TimeSpan.FromSeconds(16));
+            await slots.WaitAsync(limit.Token);
+            try { return await download(limit.Token); }
+            finally { slots.Release(); }
+        });
+        return offer with { DownloadImageAsync = token => shared.Value.WaitAsync(token) };
     }
 
     private async Task PruneHistory(CancellationToken stoppingToken)
@@ -275,6 +298,38 @@ internal sealed class DashboardRuntime : BackgroundService
     {
         logger.LogWarning("{Message} ({FailureType})", message, failure.GetType().Name);
         lock (gate) deliveryError = message;
+    }
+
+    private sealed class DiscordWorker
+    {
+        private readonly CancellationTokenSource stop = new();
+        private readonly DiscordNotificationSink sink;
+        private readonly Task worker;
+        private string status = "Webhook configured";
+
+        public DiscordWorker(string url, Uri webhook)
+        {
+            Url = url;
+            sink = new DiscordNotificationSink(webhook, new CallbackProgress<string>(value => Volatile.Write(ref status, value)));
+            worker = Task.Run(async () =>
+            {
+                try { await sink.RunAsync(stop.Token); }
+                catch (Exception) { Volatile.Write(ref status, "Discord delivery failed"); }
+            });
+        }
+
+        public string Url { get; }
+        public string Status => Volatile.Read(ref status);
+        public void Publish(Offer offer) => sink.Publish(offer);
+
+        public async Task StopAsync()
+        {
+            using (stop)
+            {
+                await stop.CancelAsync();
+                await worker;
+            }
+        }
     }
 }
 

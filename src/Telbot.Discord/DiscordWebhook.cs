@@ -13,6 +13,11 @@ namespace Telbot.Discord;
 
 public static class DiscordWebhook
 {
+    public static bool HasSameId(string? configuredUrl, Uri webhook) =>
+        Uri.TryCreate(configuredUrl, UriKind.Absolute, out var configured)
+        && configured.Host == webhook.Host && configured.Segments is { Length: >= 2 } segments
+        && segments[^2] == webhook.Segments[^2];
+
     public static Uri? Parse(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
@@ -78,9 +83,9 @@ public sealed class DiscordNotificationSink(Uri webhook, IProgress<string> statu
                 using var reply = await (client ?? Http).PostAsync(webhook, body, cancellationToken);
                 if (reply.IsSuccessStatusCode)
                 {
-                    string detail = image is not null ? "with image" :
-                        missingImageReason is null ? "" : $"without image ({missingImageReason})";
-                    status.Report($"Last alert sent{detail}at {DateTime.Now:HH:mm:ss}");
+                    string detail = image is not null ? " with image" :
+                        missingImageReason is null ? "" : $" without image ({missingImageReason})";
+                    status.Report($"Last alert sent{detail} at {DateTime.Now:HH:mm:ss}");
                     return true;
                 }
 

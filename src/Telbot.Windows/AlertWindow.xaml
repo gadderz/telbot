@@ -8,12 +8,7 @@
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
             Padding="18,14,16,16">
-        <Grid RowSpacing="12">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
+        <StackPanel Spacing="12">
             <Grid ColumnSpacing="10">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -39,14 +34,18 @@
                     </Button.KeyboardAccelerators>
                 </Button>
             </Grid>
-            <StackPanel Grid.Row="1" Spacing="5">
+            <StackPanel Spacing="5">
                 <TextBlock x:Name="RuleText" FontWeight="SemiBold" FontSize="19" LineHeight="25"
                            TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2" />
                 <TextBlock x:Name="MessageText" FontSize="14" LineHeight="20"
                            TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="3"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
-            <StackPanel x:Name="Actions" Grid.Row="2" Spacing="5" Visibility="Collapsed">
+            <Border x:Name="PreviewFrame" Visibility="Collapsed" Height="164"
+                    Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" CornerRadius="8">
+                <Image x:Name="ProductPreview" Stretch="Uniform" AutomationProperties.Name="Product preview" />
+            </Border>
+            <StackPanel x:Name="Actions" Spacing="5" Visibility="Collapsed">
                 <Button x:Name="OpenButton" Style="{StaticResource AccentButtonStyle}"
                         HorizontalAlignment="Left" Click="OpenMessage">
                     <StackPanel Orientation="Horizontal" Spacing="7">
@@ -58,6 +57,6 @@
                            Text="Could not open Telegram." AutomationProperties.LiveSetting="Polite"
                            Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
             </StackPanel>
-        </Grid>
+        </StackPanel>
     </Border>
 </Window>

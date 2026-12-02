@@ -20,7 +20,7 @@ export default function History() {
     const timer = setInterval(load, 4000);
     return () => { active = false; clearInterval(timer); };
   }, []);
-  const visible = items.filter(item => `${item.source} ${item.message} ${item.matches.map(rule => rule.name).join(' ')}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const visible = items.filter(item => `${item.source} ${item.message} ${item.matches.map(rule => rule.name).join(' ')} ${(item.discordNames ?? []).join(' ')}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <>
     <PageHeading title="Alert history" description="Matching offers captured on this PC in the last 24 hours." />
     <Message text={error} />
@@ -34,7 +34,7 @@ export default function History() {
           <div className="history-heading"><div><h3>{item.source}</h3><span><Clock3 size={14} />{new Date(item.receivedAt).toLocaleString()}</span></div>
             {item.link && <a className="button secondary" href={item.link} target="_blank" rel="noreferrer">Open Telegram <ExternalLink size={15} /></a>}</div>
           <p>{item.message}</p><div className="history-rules">{item.matches.map((rule, index) => <span className="chip" key={`${rule.name}${index}`}>{rule.name}</span>)}
-            <Destinations value={item.matches.reduce((bits, rule) => bits | rule.destinations, 0)} /></div>
+            <Destinations value={item.matches.reduce((bits, rule) => bits | rule.destinations, 0)} discordNames={item.discordNames} /></div>
         </article>)}</div>}
     </section>
   </>;

@@ -3,10 +3,12 @@ import { Filter, Monitor, Pencil, Plus, Search, Send, Trash2, X } from 'lucide-r
 import { Destinations, Empty, Field, Message, PageHeading, Select, Toggle, parseLines, request } from './ui.jsx';
 
 const modes = { Keyword: 'Any term', Prefix: 'Starts with', All: 'All terms' };
-const emptyRule = () => ({ id: crypto.randomUUID(), name: '', mode: 'Keyword', terms: [], exclude: [], destinations: 1, enabled: true });
+const emptyRule = () => ({ id: crypto.randomUUID(), name: '', mode: 'Keyword', terms: [], exclude: [], destinations: 1, enabled: true, discordWebhookIds: [] });
 
 export default function Filters({ settings, refresh }) {
   const { rules, globalExclusions } = settings.filters;
+  const { discordWebhooks } = settings;
+  const webhookNames = new Map(discordWebhooks.map(hook => [hook.id, hook.name]));
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(null);
   const [pending, setPending] = useState(false);
@@ -55,7 +57,8 @@ export default function Filters({ settings, refresh }) {
         <div className="table-scroll"><table><thead><tr><th>Filter</th><th>Match</th><th>Destinations</th><th>Enabled</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{visible.map(rule => <tr key={rule.id} className={!rule.enabled ? 'row-muted' : ''}>
             <td><button className="cell-link" onClick={() => { setNotice(null); setSelected(rule); }}>{rule.name}</button><span className="rule-terms" title={rule.terms.join(' · ')}>{rule.terms.join(' · ')}</span></td>
-            <td><span className="mode">{modes[rule.mode]}</span></td><td><Destinations value={rule.destinations} muted={!rule.enabled} /></td>
+            <td><span className="mode">{modes[rule.mode]}</span></td><td><Destinations value={rule.destinations}
+              discordNames={rule.discordWebhookIds.map(id => webhookNames.get(id)).filter(Boolean)} muted={!rule.enabled} /></td>
             <td><Toggle label={`Enable ${rule.name}`} checked={rule.enabled} disabled={pending} onChange={value => save(rules.map(item => item.id === rule.id ? { ...item, enabled: value } : item))} /></td>
             <td><div className="row-actions"><button type="button" className="icon-button" title={`Edit ${rule.name}`} aria-label={`Edit ${rule.name}`} onClick={() => { setNotice(null); setSelected(rule); }}><Pencil size={16} /></button>
               <button type="button" className="icon-button danger" title={`Delete ${rule.name}`} aria-label={`Delete ${rule.name}`} disabled={pending} onClick={() => {
@@ -72,7 +75,7 @@ export default function Filters({ settings, refresh }) {
         <div className="actions"><button type="button" className="button secondary" onClick={() => setEditingExclusions(false)}>Cancel</button><button className="button primary" disabled={pending}>Save exclusions</button></div>
       </form> : <div className="exclusion-list">{globalExclusions.length ? globalExclusions.map((term, index) => <span className="chip" key={`${term}${index}`}>{term}</span>) : <span className="muted">No global exclusions</span>}</div>}
     </section>
-    {selected && <RuleEditor key={selected.id} rule={selected} isNew={!rules.some(rule => rule.id === selected.id)}
+    {selected && <RuleEditor key={selected.id} rule={selected} discordWebhooks={discordWebhooks} isNew={!rules.some(rule => rule.id === selected.id)}
       onClose={() => { if (!pending) { setSelected(null); setNotice(null); } }} onSave={saveRule} pending={pending} notice={notice} />}
   </>;
 }
@@ -81,7 +84,7 @@ function Stat({ Icon, title, value, detail, tone }) {
   return <div className="stat"><span className={`stat-icon ${tone}`}><Icon size={19} /></span><div><span className="stat-label">{title}</span><div className="stat-value">{value}<small>{detail}</small></div></div></div>;
 }
 
-function RuleEditor({ rule, isNew, onClose, onSave, pending, notice }) {
+function RuleEditor({ rule, discordWebhooks, isNew, onClose, onSave, pending, notice }) {
   const [draft, setDraft] = useState(rule);
   const [terms, setTerms] = useState(rule.terms.join('\n'));
   const [exclude, setExclude] = useState(rule.exclude.join('\n'));
@@ -93,6 +96,13 @@ function RuleEditor({ rule, isNew, onClose, onSave, pending, notice }) {
     return () => { if (element.open) element.close(); };
   }, []);
   const update = (key, value) => setDraft(before => ({ ...before, [key]: value }));
+  function toggleDiscord(id, checked) {
+    setDraft(before => {
+      const discordWebhookIds = checked ? [...before.discordWebhookIds, id] : before.discordWebhookIds.filter(item => item !== id);
+      const destinations = (before.destinations & 1) | (discordWebhookIds.length ? 2 : 0);
+      return { ...before, destinations, discordWebhookIds };
+    });
+  }
   const submit = event => {
     event.preventDefault();
     const parsed = parseLines(terms);
@@ -116,10 +126,15 @@ function RuleEditor({ rule, isNew, onClose, onSave, pending, notice }) {
         </Field>
         <Field label="Exclude from this filter" help="Optional. Enter one word or phrase per line."><textarea rows={2} value={exclude} onChange={event => setExclude(event.target.value)} placeholder="refurbished" /></Field>
         <fieldset className="choice-field"><legend>Destinations</legend><div className="choices">
-          {[[1, 'Windows', Monitor], [2, 'Discord', Send]].map(([bit, name, Icon]) => <label className={`choice ${(draft.destinations & bit) ? 'chosen' : ''}`} key={bit}>
-            <Icon size={18} />{name}<input type="checkbox" checked={(draft.destinations & bit) !== 0} onChange={event => update('destinations', event.target.checked ? draft.destinations | bit : draft.destinations & ~bit)} />
+          <label className={`choice ${(draft.destinations & 1) ? 'chosen' : ''}`}>
+            <Monitor size={18} /><span>Windows</span><input type="checkbox" checked={(draft.destinations & 1) !== 0}
+              onChange={event => update('destinations', event.target.checked ? draft.destinations | 1 : draft.destinations & ~1)} />
+          </label>
+          {discordWebhooks.map(hook => <label className={`choice ${draft.discordWebhookIds.includes(hook.id) ? 'chosen' : ''}`} key={hook.id}>
+            <Send size={18} /><span>{hook.name}{!hook.hasUrl && <small>Webhook URL required</small>}</span>
+            <input type="checkbox" checked={draft.discordWebhookIds.includes(hook.id)} onChange={event => toggleDiscord(hook.id, event.target.checked)} />
           </label>)}
-        </div></fieldset>
+        </div>{discordWebhooks.length === 0 && <a className="text-link discord-setup-link" href="#delivery">Set up Discord destinations</a>}</fieldset>
         <div className="enable-field"><span>Filter enabled</span><Toggle label="Filter enabled" checked={draft.enabled} onChange={value => update('enabled', value)} /></div>
       </div>
       <footer className="editor-footer"><button type="button" className="button secondary" onClick={onClose} disabled={pending}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save filter'}</button></footer>

@@ -7,7 +7,7 @@ using Telbot.Telegram;
 namespace Telbot.Web;
 
 internal sealed record RepositoryLocation(string Path);
-internal sealed record DiscordRequest(string Url);
+internal sealed record DiscordRequest(string Name, string? Url);
 internal sealed record LoginAnswer(Guid Id, string Value);
 
 internal static class Program
@@ -92,6 +92,7 @@ internal static class Program
                 var (code, message) = error switch
                 {
                     ArgumentException or FormatException => (400, error.Message),
+                    KeyNotFoundException => (404, error.Message),
                     InvalidOperationException => (409, error.Message),
                     IOException or UnauthorizedAccessException => (500, "Could not access the local data directory."),
                     _ => (500, "The request could not be completed."),
@@ -126,7 +127,7 @@ internal static class Program
     {
         var api = app.MapGroup("/api");
         api.MapGet("/state", (DashboardRuntime runtime) => runtime.State);
-        api.MapGet("/settings", (SettingsStore store, DashboardRuntime runtime) =>
+        api.MapGet("/settings", (SettingsStore store) =>
         {
             var snapshot = store.Current;
             var current = snapshot.Settings;
@@ -135,7 +136,8 @@ internal static class Program
                 current.Filters, current.Chats, snapshot.SettingsError,
                 apiId = current.Telegram?.ApiId,
                 telegramConfigured = current.Telegram is not null,
-                discordConfigured = runtime.DiscordConfigured,
+                discordWebhooks = current.DiscordWebhooks.Select(hook => new
+                    { hook.Id, hook.Name, hasUrl = !string.IsNullOrWhiteSpace(hook.Url) }),
             };
         });
         api.MapGet("/history", (OfferHistory history) => history.List());
@@ -153,10 +155,19 @@ internal static class Program
             return Results.NoContent();
         });
         api.MapPut("/telegram/credentials", (TelegramCredentials value, DashboardRuntime runtime) => { runtime.SaveTelegram(value); return Results.NoContent(); });
-        api.MapPut("/discord", (DiscordRequest value, DashboardRuntime runtime) =>
+        api.MapPost("/discord", (DiscordRequest value, DashboardRuntime runtime) =>
         {
-            if (value.Url is null) throw new ArgumentException("Enter a webhook URL or an empty string to disable Discord.");
-            runtime.SaveDiscord(value.Url);
+            Guid id = runtime.SaveDiscord(null, value.Name, value.Url);
+            return Results.Created($"/api/discord/{id}", new { id });
+        });
+        api.MapPut("/discord/{id:guid}", (Guid id, DiscordRequest value, DashboardRuntime runtime) =>
+        {
+            runtime.SaveDiscord(id, value.Name, value.Url);
+            return Results.NoContent();
+        });
+        api.MapDelete("/discord/{id:guid}", (Guid id, DashboardRuntime runtime) =>
+        {
+            runtime.DeleteDiscord(id);
             return Results.NoContent();
         });
         api.MapPost("/telegram/connect", (DashboardRuntime runtime) => { runtime.Connect(startMonitoring: false); return Results.Accepted(); });
