@@ -46,3 +46,5 @@ The dashboard binds to the local computer. The ignored `.data/` directory holds 
 To run the dashboard and Discord delivery on macOS or Linux, build the frontend with `pnpm --dir src/Telbot.Web/ClientApp install --frozen-lockfile --ignore-scripts` and `pnpm --dir src/Telbot.Web/ClientApp run build`. Then run `dotnet run --project src/Telbot.Web -f net10.0 -- --open-browser` from the repository root. Native desktop alerts on macOS and Linux, mobile push, and email are planned delivery destinations.
 
 See the [contribution guide](CONTRIBUTING.md) for development and commit conventions.
+
+See the [Proxmox deployment guide](docs/proxmox.md) to run monitoring and Discord delivery in a Linux guest and receive WinUI popups from it over SSH.

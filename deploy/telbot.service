@@ -1,0 +1,22 @@
+[Unit]
+Description=Telbot Telegram offer monitor
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=telbot
+Group=telbot
+WorkingDirectory=/opt/telbot
+StateDirectory=telbot
+StateDirectoryMode=0700
+Environment=TELBOT_DATA_DIR=/var/lib/telbot
+Environment=TELBOT_PORT=5280
+ExecStart=/usr/bin/dotnet /opt/telbot/Telbot.Web.dll --relay-desktop --monitor
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

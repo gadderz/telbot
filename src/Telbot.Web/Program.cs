@@ -17,6 +17,21 @@ internal static class Program
         var root = new RepositoryLocation(Directory.GetCurrentDirectory());
         try
         {
+            if (args.Length > 0 && args[0] == "--receive-alerts")
+            {
+                int receiverPort = args.Length switch
+                {
+                    1 => 5280,
+                    2 when int.TryParse(args[1], out int number) && number is > 0 and <= 65535 => number,
+                    _ => throw new ArgumentException("Usage: --receive-alerts [local SSH tunnel port]"),
+                };
+#if WINDOWS
+                await DesktopReceiver.RunAsync(root.Path, receiverPort);
+                return 0;
+#else
+                throw new InvalidOperationException("The desktop receiver requires the Windows build.");
+#endif
+            }
             var settings = new SettingsStore(root.Path);
             if (await RunCommand(args, settings) is int result) return result;
             await RunDashboard(args, root, settings);
@@ -31,13 +46,16 @@ internal static class Program
 
     private static async Task RunDashboard(string[] options, RepositoryLocation root, SettingsStore settings)
     {
-        if (options.Any(option => option is not ("--monitor" or "--open-browser")))
+        if (options.Any(option => option is not ("--monitor" or "--open-browser" or "--relay-desktop")))
             throw new ArgumentException("Unknown flag. Run start.cmd --help for available options.");
-        string client = Path.Combine(root.Path, "src", "Telbot.Web", "ClientApp", "dist");
+        string client = Path.Combine(AppContext.BaseDirectory, "dashboard");
+        if (!File.Exists(Path.Combine(client, "index.html"))) client = Path.Combine(root.Path, "src", "Telbot.Web", "ClientApp", "dist");
         if (!File.Exists(Path.Combine(client, "index.html")))
             throw new InvalidOperationException("Build the dashboard with pnpm in src/Telbot.Web/ClientApp, or run start.cmd from the repository root.");
 
-        int port = int.TryParse(Environment.GetEnvironmentVariable("TELBOT_PORT"), out int configured) && configured is > 0 and <= 65535 ? configured : 5278;
+        bool relayEnabled = options.Contains("--relay-desktop");
+        int port = int.TryParse(Environment.GetEnvironmentVariable("TELBOT_PORT"), out int configured) && configured is > 0 and <= 65535
+            ? configured : relayEnabled ? 5280 : 5278;
         string address = $"http://127.0.0.1:{port}";
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], ContentRootPath = root.Path });
         builder.WebHost.ConfigureKestrel(server =>
@@ -48,13 +66,22 @@ internal static class Program
         builder.Services.AddSingleton(root);
         builder.Services.AddSingleton(settings);
         builder.Services.AddSingleton(_ => new OfferHistory(root.Path));
+        if (relayEnabled)
+        {
+            builder.Services.AddSingleton(new DesktopRelay(TimeProvider.System));
+            builder.Services.AddHostedService(services => services.GetRequiredService<DesktopRelay>());
+            builder.Services.AddSingleton(services => new DesktopDelivery(services.GetRequiredService<DesktopRelay>(), IsRelay: true));
+        }
+        else
+        {
 #if WINDOWS
-        builder.Services.AddSingleton<WindowsNotificationSink>();
-        builder.Services.AddHostedService(services => services.GetRequiredService<WindowsNotificationSink>());
-        builder.Services.AddSingleton(services => new DesktopDelivery(services.GetRequiredService<WindowsNotificationSink>()));
+            builder.Services.AddSingleton<WindowsNotificationSink>();
+            builder.Services.AddHostedService(services => services.GetRequiredService<WindowsNotificationSink>());
+            builder.Services.AddSingleton(services => new DesktopDelivery(services.GetRequiredService<WindowsNotificationSink>()));
 #else
-        builder.Services.AddSingleton(new DesktopDelivery(null));
+            builder.Services.AddSingleton(new DesktopDelivery(null));
 #endif
+        }
         builder.Services.AddSingleton<DashboardRuntime>();
         builder.Services.AddHostedService(services => services.GetRequiredService<DashboardRuntime>());
         var app = builder.Build();
@@ -105,6 +132,11 @@ internal static class Program
         app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = frontend });
         app.UseStaticFiles(new StaticFileOptions { FileProvider = frontend });
         MapApi(app);
+        if (relayEnabled)
+        {
+            app.MapGet("/api/desktop/relay", (HttpRequest request, Guid? stream, long? after, DesktopRelay relay) =>
+                request.Headers["X-Telbot-Client"] == "receiver" ? Results.Ok(relay.Read(stream, after)) : Results.StatusCode(403));
+        }
 
         var runtime = app.Services.GetRequiredService<DashboardRuntime>();
         app.Lifetime.ApplicationStarted.Register(() =>
@@ -182,7 +214,8 @@ internal static class Program
     {
         if (options.Contains("--help") || options.Contains("-h"))
         {
-            Console.WriteLine("Telbot [--monitor | --validate | --test-alert]");
+            Console.WriteLine("Telbot [--monitor] [--relay-desktop] [--open-browser]");
+            Console.WriteLine("Telbot --receive-alerts [local SSH tunnel port] | --validate | --test-alert");
             return 0;
         }
         if (options.Contains("--validate"))

@@ -7,15 +7,17 @@ namespace Telbot.Web;
 
 internal sealed record LoginChallenge(Guid Id, string Title, string Instructions, bool MaskInput);
 internal sealed record DashboardState(string Status, bool Connected, bool Monitoring, LoginChallenge? Login,
-    string? Error, IReadOnlyDictionary<Guid, string> DiscordStatuses, string? DeliveryError, bool WindowsAvailable, int HistoryCount);
+    string? Error, IReadOnlyDictionary<Guid, string> DiscordStatuses, string? DeliveryError, bool WindowsAvailable, int HistoryCount,
+    bool DesktopRelayEnabled);
 
-internal sealed record DesktopDelivery(INotificationSink? Sink);
+internal sealed record DesktopDelivery(INotificationSink? Sink, bool IsRelay = false);
 
 internal sealed class DashboardRuntime : BackgroundService
 {
     private readonly SettingsStore settings;
     private readonly OfferHistory history;
     private readonly INotificationSink? desktop;
+    private readonly bool desktopRelayEnabled;
     private readonly ILogger<DashboardRuntime> logger;
     private readonly object gate = new();
     private readonly Channel<Offer> inbox = Channel.CreateBounded<Offer>(512);
@@ -38,6 +40,7 @@ internal sealed class DashboardRuntime : BackgroundService
         this.settings = settings;
         this.history = history;
         this.desktop = desktop.Sink;
+        desktopRelayEnabled = desktop.IsRelay;
         this.logger = logger;
         telegram = new TelegramMonitor(location.Path, RequestLogin);
         ConfigureDiscord();
@@ -49,7 +52,7 @@ internal sealed class DashboardRuntime : BackgroundService
             pendingLogin?.Challenge, error, settings.Current.Settings.DiscordWebhooks.ToDictionary(hook => hook.Id,
                 hook => discord.TryGetValue(hook.Id, out var worker) ? worker.Status :
                     string.IsNullOrWhiteSpace(hook.Url) ? "Webhook URL required" : "Check the saved webhook"),
-            deliveryError, desktop is not null, history.Count); }
+            deliveryError, desktop is not null, history.Count, desktopRelayEnabled); }
     }
 
     public TelegramCatalog GetCatalog()
@@ -135,7 +138,7 @@ internal sealed class DashboardRuntime : BackgroundService
 
     public void TestDesktop()
     {
-        if (desktop is null) throw new InvalidOperationException("Desktop alerts require the Windows build.");
+        if (desktop is null) throw new InvalidOperationException("Desktop alerts require the Windows build or the desktop relay.");
         var example = DesktopAlert.Preview;
         desktop.Publish(new(DateTime.Now, example.Title, example.Source, example.Message, example.Link));
     }

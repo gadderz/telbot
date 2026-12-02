@@ -36,5 +36,6 @@
   <ItemGroup>
     <Content Remove="ClientApp/**" />
     <None Remove="ClientApp/node_modules/**;ClientApp/dist/**" />
+    <Content Include="ClientApp/dist/**/*" Link="dashboard/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

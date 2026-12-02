@@ -75,10 +75,13 @@ export default function Delivery({ settings, state, refresh }) {
         </form>}
       </section>
       <section className="panel integration">
-        <div className="panel-header"><span className="stat-icon blue"><Monitor size={21} /></span><div><h2>Windows notifications</h2><p>{state.windowsAvailable ? 'Available on this PC' : 'Available in the Windows build'}</p></div></div>
+        <div className="panel-header"><span className="stat-icon blue"><Monitor size={21} /></span><div><h2>Windows notifications</h2><p>{state.desktopRelayEnabled ? 'Available through the Windows receiver' : state.windowsAvailable ? 'Available on this PC' : 'Available in the Windows build or through the desktop relay'}</p></div></div>
         <div className="card-body"><p>Matching alerts show a product image when one is available.</p>
           <button className="button secondary" disabled={!state.windowsAvailable} onClick={async () => {
-            try { await request('/desktop/test', 'POST'); setNotice({ text: 'Test notification sent to Windows.', success: true }); }
+            try {
+              await request('/desktop/test', 'POST');
+              setNotice({ text: state.desktopRelayEnabled ? 'Test notification queued for the Windows receiver.' : 'Test notification sent to Windows.', success: true });
+            }
             catch (error) { setNotice({ text: error.message }); }
           }}><BellRing size={17} />Test desktop alert</button>
         </div>

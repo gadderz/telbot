@@ -28,29 +28,13 @@ internal sealed class WindowsNotificationSink(ILogger<WindowsNotificationSink> l
         {
             try
             {
-                var image = await GetPreviewAsync(offer, stoppingToken);
-                await ShowAsync(DesktopAlert.FromOffer(offer) with { Image = image }, stoppingToken);
+                await ShowAsync(await DesktopAlert.LoadAsync(offer, stoppingToken), stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception error)
             {
                 logger.LogWarning("Could not display the WinUI popup ({ErrorType}).", error.GetType().Name);
             }
-        }
-    }
-
-    private async Task<byte[]?> GetPreviewAsync(Offer offer, CancellationToken stoppingToken)
-    {
-        if (offer.IsProtected || offer.DownloadImageAsync is not { } loadImage) return null;
-
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(6));
-        try { return (await loadImage(timeout.Token).WaitAsync(timeout.Token))?.Bytes; }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
-        catch (Exception error)
-        {
-            logger.LogDebug("Could not load the Windows alert preview ({ErrorType}).", error.GetType().Name);
-            return null;
         }
     }
 
